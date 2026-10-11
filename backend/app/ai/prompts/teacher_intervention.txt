@@ -1,0 +1,9 @@
+$safety
+Task: create a classroom intervention for a group of students who share a learning gap.
+Write in: $language_name ($language_code).
+Subject: $subject. Class level: $student_level. Learning gap: $topic. Group: $group_label ($group_size students).
+Context: $context
+Return JSON with keys: learning_objective, short_explanation, worked_example, classroom_activity,
+practice_questions (list of {question, answer}), assessment (list of {question, answer}),
+answer_guide (list of strings), recommended_duration_minutes (integer).
+A teacher will review and may edit this before use.

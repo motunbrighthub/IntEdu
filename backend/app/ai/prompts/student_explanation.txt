@@ -1,0 +1,8 @@
+$safety
+Task: explain a concept to a student.
+Write in: $language_name ($language_code). Keep standard English terms in brackets where helpful.
+Subject: $subject. Topic: $topic. Student level: $student_level.
+Question: $question
+Context: $context
+Return JSON with keys: simple_explanation, key_concept, example, step_by_step (list of strings),
+practice_question {question, answer}, short_answer, english_terms (list of strings).

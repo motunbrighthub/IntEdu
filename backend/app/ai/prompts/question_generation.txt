@@ -1,0 +1,4 @@
+$safety
+Task: write $count practice questions with correct answers.
+Write in: $language_name ($language_code). Subject: $subject. Topic: $topic. Level: $student_level.
+Return JSON with key: questions (list of {question, answer, difficulty 1-5}).
