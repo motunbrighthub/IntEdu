@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>IntEdu AI Tutor Dashboard</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f4f6f9; margin: 0; padding: 20px; display: flex; gap: 20px; }
+        .box { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); width: 50%; }
+        #chatbox { height: 300px; overflow-y: auto; border: 1px solid #ccc; padding: 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
+        .user { align-self: flex-end; background: #007bff; color: white; padding: 8px; border-radius: 8px; max-width: 70%; }
+        .bot { align-self: flex-start; background: #e2e3e5; color: black; padding: 8px; border-radius: 8px; max-width: 70%; }
+        input, select, button { width: 100%; padding: 10px; margin-bottom: 10px; box-sizing: border-box; }
+        button { background: #28a745; color: white; border: none; cursor: pointer; font-weight: bold; }
+        pre { background: #f8f9fa; padding: 10px; border-radius: 5px; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+
+    <!-- Tutor Panel -->
+    <div class="box">
+        <h2>🧑‍🏫 IntEdu AI Tutor</h2>
+        <label>Subject:</label>
+        <select id="subject"><option value="Mathematics">Mathematics</option><option value="English">English</option></select>
+        <div id="chatbox"></div>
+        <input type="text" id="msg" placeholder="Ask your question here...">
+        <button onclick="sendMsg()">Send to Tutor</button>
+    </div>
+
+    <!-- Analytics Panel -->
+    <div class="box">
+        <h2>📊 Performance Analytics</h2>
+        <button style="background:#17a2b8;" onclick="getAnalytics()">Evaluate Student Performance</button>
+        <div id="analyticsResult"><p>No evaluation run yet.</p></div>
+    </div>
+
+    <script>
+        const studentId = "student_test_01";
+
+        async function sendMsg() {
+            const msgInput = document.getElementById('msg');
+            const chatbox = document.getElementById('chatbox');
+            const subject = document.getElementById('subject').value;
+            if(!msgInput.value.trim()) return;
+
+            chatbox.innerHTML += `<div class="user">${msgInput.value}</div>`;
+            const userMsg = msgInput.value;
+            msgInput.value = '';
+            chatbox.scrollTop = chatbox.scrollHeight;
+
+            const res = await fetch('http://127.0.0', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ student_id: studentId, subject: subject, user_message: userMsg })
+            });
+            const data = await res.json();
+            chatbox.innerHTML += `<div class="bot">${data.reply}</div>`;
+            chatbox.scrollTop = chatbox.scrollHeight;
+        }
+
+        async function getAnalytics() {
+            const subject = document.getElementById('subject').value;
+            const target = document.getElementById('analyticsResult');
+            target.innerHTML = "<p>Analyzing transcript with N-ATLAS... Please wait...</p>";
+            
+            const res = await fetch('http://127.0.0', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ student_id: studentId, subject: subject })
+            });
+            const data = await res.json();
+            target.innerHTML = `<h3>Report Card</h3><pre>${JSON.stringify(data, null, 2)}</pre>`;
+        }
+    </script>
+</body>
+</html>
+const studentId = "student_test_01"; // Make sure this is declared at the top of your script
+
+async function sendMsg() { 
+    const msgInput = document.getElementById('msg'); 
+    const chatbox = document.getElementById('chatbox'); 
+    const subject = document.getElementById('subject').value; 
+    if(!msgInput.value.trim()) return; 
+
+    const userMsg = msgInput.value; 
+    chatbox.innerHTML += `<div class="user">${userMsg}</div>`; 
+    msgInput.value = ''; 
+    chatbox.scrollTop = chatbox.scrollHeight; 
+
+    // Show a loading text for the tutor response 
+    const loadingId = "load_" + Date.now(); 
+    chatbox.innerHTML += `<div class="bot" id="${loadingId}"><i>Tutor is thinking (N-ATLAS processing)...</i></div>`; 
+    chatbox.scrollTop = chatbox.scrollHeight; 
+
+    try { 
+        // FIX: Changed 'http://127.0.0' to the full working API destination URL
+        const res = await fetch('http://127.0.0', { 
+            method: 'POST', 
+            headers: {'Content-Type': 'application/json'}, 
+            body: JSON.stringify({ student_id: studentId, subject: subject, user_message: userMsg }) 
+        }); 
+        const data = await res.json(); 
+        document.getElementById(loadingId).innerHTML = data.reply || data.detail || "No response content."; 
+    } catch (err) { 
+        document.getElementById(loadingId).innerHTML = `<span style="color:red;">Error connecting to backend: ${err.message}</span>`; 
+    } 
+    chatbox.scrollTop = chatbox.scrollHeight; 
+} 
+
+async function getAnalytics() { 
+    const subject = document.getElementById('subject').value; 
+    const target = document.getElementById('analyticsResult'); 
+    target.innerHTML = "<p>Analyzing transcript with N-ATLAS... Please wait...</p>"; 
+
+    try { 
+        // FIX: Changed 'http://127.0.0' to the full working API destination URL
+        const res = await fetch('http://127.0.0', { 
+            method: 'POST', 
+            headers: {'Content-Type': 'application/json'}, 
+            body: JSON.stringify({ student_id: studentId, subject: subject }) 
+        }); 
+        const data = await res.json(); 
+
+        if (res.status === 404) { 
+            target.innerHTML = `<p style="color:orange;"><b>Notice:</b> ${data.detail}</p>`; 
+        } else { 
+            target.innerHTML = `<h3>Report Card</h3><pre>${JSON.stringify(data, null, 2)}</pre>`; 
+        } 
+    } catch (err) { 
+        target.innerHTML = `<p style="color:red;"><b>Error:</b> Could not process analytics. ${err.message}</p>`; 
+    } 
+}

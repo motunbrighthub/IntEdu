@@ -1,4 +1,0 @@
-$safety
-Task: translate educational content from $source_language_code to $target_language_name ($target_language_code), preserving meaning and any mathematical expressions exactly.
-Content: $content
-Return JSON with keys: translated_text, english_terms (list of strings).

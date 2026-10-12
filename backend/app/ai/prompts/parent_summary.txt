@@ -1,5 +1,0 @@
-$safety
-Task: explain a child's academic progress to a parent in plain, kind language without jargon.
-Write in: $language_name ($language_code).
-Subject: $subject. Strength: $strength. Needs support: $needs_support. Score: $score.
-Return JSON with keys: summary, support_actions (list of strings).

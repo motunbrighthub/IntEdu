@@ -1,7 +1,0 @@
-$safety
-Task: give gentle feedback on a student's answer.
-Write in: $language_name ($language_code). Subject: $subject. Topic: $topic.
-Question: $question
-Correct answer: $correct_answer
-Student answer: $student_answer
-Return JSON with keys: is_correct (boolean), feedback, next_step.
