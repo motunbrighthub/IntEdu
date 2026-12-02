@@ -239,5 +239,4 @@ Store the endpoint URL and keys in **Streamlit Cloud → App settings → Secret
 - Built with [Streamlit](https://streamlit.io), [Transformers](https://github.com/huggingface/transformers), and [PyTorch](https://pytorch.org)
 
 ## License
-
-Add your license here (for example MIT), and check the N-ATLaS model card for its own usage terms.
+ MIT
