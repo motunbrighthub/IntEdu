@@ -1,150 +1,143 @@
-import torch
-import json
-from fastapi import FastAPI, HTTPException, Depends
-from pydantic import BaseModel
-from transformers import AutoTokenizer, AutoModelForCausalLM
-from contextlib import asynccontextmanager
-import os
-from sqlalchemy.orm import Session
-from fastapi.responses import HTMLResponse
-from fastapi.middleware.cors import CORSMiddleware
+import streamlit as st
+import ollama
 
-# Database file configuration tracking
-import model 
-
-MODEL_ID = "NCAIR1/N-ATLaS"
-HF_TOKEN = os.getenv("HF_TOKEN", "your_token_here")
-model_dict = {}
-
-# Single Unified Lifespan configuration handler
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    print("Loading N-ATLAS into memory...")
-    try:
-        model_dict["tokenizer"] = AutoTokenizer.from_pretrained(MODEL_ID, token=HF_TOKEN)
-        model_dict["model"] = AutoModelForCausalLM.from_pretrained(
-            MODEL_ID, 
-            token=HF_TOKEN,
-            dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
-            device_map="auto"
-        )
-        print("Model loaded successfully!")
-    except Exception as e:
-        print(f"Error loading N-ATLAS weights: {e}")
-    yield
-    model_dict.clear()
-
-app = FastAPI(title="IntEdu Core System", lifespan=lifespan)
-
-# Allow Cross-Origin Resource Sharing for easy local testing
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
+st.set_page_config(
+    page_title="IntEdu-AI | Nigerian School Tutor",
+    page_icon="📚",
+    layout="centered"
 )
 
-# Database Dependency injection loop
-def get_db():
-    db = model.SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+# --------------------------------------------------
+# SESSION STATE INITIALIZATION
+# --------------------------------------------------
+if "messages" not in st.session_state:
+    st.session_state.messages = []
 
-# Structured Pydantic Schemas
-class TutorChatRequest(BaseModel):
-    student_id: str
-    subject: str
-    user_message: str
+if "selected_language" not in st.session_state:
+    st.session_state.selected_language = "Auto-Detect"
 
-class AnalyticsRequest(BaseModel):
-    student_id: str
-    subject: str
+# --------------------------------------------------
+# SIDEBAR CONTROLS
+# --------------------------------------------------
+with st.sidebar:
+    st.title("⚙️ Tutor Settings")
+    st.markdown("Customize how **IntEdu-AI** teaches you.")
 
-# Local prediction generation helper
-def query_natlas(prompt: str, max_tokens=300, temp=0.5):
-    tokenizer = model_dict.get("tokenizer")
-    target_model = model_dict.get("model")
-    
-    if not tokenizer or not target_model:
-        raise HTTPException(status_code=503, detail="Model is still caching or loading into VRAM.")
-        
-    inputs = tokenizer(prompt, return_tensors="pt").to(target_model.device)
-    with torch.no_grad():
-        outputs = target_model.generate(
-            **inputs, max_new_tokens=max_tokens, 
-            do_sample=True, temperature=temp, top_p=0.9
-        )
-    return tokenizer.decode(outputs, skip_special_tokens=True)
-
-# ----------------- 1. AI TUTOR ENDPOINT -----------------
-@app.post("/api/tutor")
-def ai_tutor(payload: TutorChatRequest, db: Session = Depends(get_db)):
-    past_chats = db.query(model.ChatHistory).filter(model.ChatHistory.student_id == payload.student_id).all()
-    
-    system_instruction = (
-        f"You are IntEdu-AI, a friendly, encouraging, expert school tutor specializing in {payload.subject}. "
-        "Your job is to explain complex academic topics simply. You use local Nigerian cultural examples "
-        "and analogies (like comparing marketplace trade to economics, or local transport to physics) to help students learn. "
-        "Speak primary English mixed naturally with Nigerian-accented English, Hausa, Igbo, or Yoruba depending on the student's tone. "
-        "Do not answer the whole question instantly; ask guided questions to test their understanding.\n"
+    # Language preference selector
+    language_choice = st.radio(
+        "Preferred Language:",
+        options=["Auto-Detect", "English", "Hausa", "Yoruba"],
+        index=["Auto-Detect", "English", "Hausa", "Yoruba"].index(st.session_state.selected_language),
     )
-    
-    full_context = system_instruction
-    for chat in past_chats:
-        full_context += f"{chat.role.capitalize()}: {chat.content}\n"
-    full_context += f"User: {payload.user_message}\nAssistant:"
+    st.session_state.selected_language = language_choice
 
-    ai_response = query_natlas(full_context, max_tokens=256, temp=0.6)
-    
-    db.add(model.ChatHistory(student_id=payload.student_id, role="user", content=payload.user_message))
-    db.add(model.ChatHistory(student_id=payload.student_id, role="assistant", content=ai_response))
-    db.commit()
-    
-    return {"reply": ai_response}
-
-# ----------------- 2. ANALYTICS PERFORMANCE ENDPOINT -----------------
-@app.post("/api/analytics/evaluate")
-def evaluate_performance(payload: AnalyticsRequest, db: Session = Depends(get_db)):
-    chats = db.query(model.ChatHistory).filter(model.ChatHistory.student_id == payload.student_id).all()
-    if not chats:
-        raise HTTPException(status_code=404, detail="No student history found to evaluate.")
-    
-    transcript = "\n".join([f"{c.role}: {c.content}" for c in chats])
-    
-    analysis_prompt = (
-        "Review the following student tutoring log transcript. Output your evaluation STRICTLY in valid raw JSON format "
-        "containing these keys: 'understanding_score' (integer 1 to 10 based on how well they grasp the topic), "
-        "'engagement_level' ('High', 'Medium', or 'Low'), 'mistakes_made' (briefly listed), and 'feedback' (one constructive sentence to help them improve).\n\n"
-        f"Transcript:\n{transcript}\n\nJSON Evaluation:"
+    # Educational level selector
+    edu_level = st.selectbox(
+        "Student Level:",
+        options=[
+            "Primary",
+            "Junior Secondary",
+            "Senior Secondary (SSS 1-3)",
+            "University / Higher Institution"
+        ],
+        index=2
     )
-    
-    raw_analysis = query_natlas(analysis_prompt, max_tokens=200, temp=0.1)
-    
-    try:
-        metrics = json.loads(raw_analysis)
-        
-        perf_entry = model.PerformanceMetric(
-            student_id=payload.student_id,
-            subject=payload.subject,
-            understanding_score=float(metrics.get("understanding_score", 5)),
-            engagement_level=metrics.get("engagement_level", "Medium"),
-            mistakes_made=str(metrics.get("mistakes_made", "")),
-            feedback=metrics.get("feedback", "")
-        )
-        db.add(perf_entry)
-        db.commit()
-        return metrics
-    except Exception as e:
-        return {"error": "Failed parsing automated metrics", "raw_output": raw_analysis}
 
-# Serve Frontend HTML
-@app.get("/", response_class=HTMLResponse)
-def read_root():
-    try:
-        with open("index.html", "r", encoding="utf-8") as f:
-            return f.read()
-    except FileNotFoundError:
-        return "<h1>Welcome to IntEdu Core API</h1><p>Frontend index.html file not found in directory.</p>"
+    st.divider()
+
+    # Session controls
+    if st.button("🗑️ Clear Conversation", use_container_width=True):
+        st.session_state.messages = []
+        st.rerun()
+
+    st.caption("Powered by N-ATLaS running locally via Ollama.")
+
+# --------------------------------------------------
+# MAIN CHAT INTERFACE
+# --------------------------------------------------
+st.title("📚 IntEdu-AI")
+st.caption("Your patient, friendly Nigerian tutor in English, Hausa, and Yoruba.")
+
+# Quick-start greeting banner if chat is empty
+if not st.session_state.messages:
+    st.info(
+        "👋 **Sannu! Ẹ káàbọ̀! Welcome!**\n\n"
+        "Ask me any school question in **English**, **Hausa**, or **Yoruba**. "
+        "I won't just give you the final answer—we'll work through it together step-by-step!"
+    )
+
+# Display previous chat history
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+# --------------------------------------------------
+# USER INPUT & STREAMING RESPONSE
+# --------------------------------------------------
+if prompt := st.chat_input("Type your question here..."):
+    # Append user's raw question to UI history
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    # Build context-aware prompt payload for Ollama without cluttering UI
+    api_messages = []
+
+        # Native-language prompt anchoring for stronger accuracy
+    if st.session_state.selected_language == "Hausa":
+        lang_instruction = (
+            "Kai malami ne mai haƙuri mai suna IntEdu-AI. Ka yi magana da Hausa mai kyau da sauƙin fahimta kawai. "
+            "Ka yi amfani da misalan rayuwar yau da kullum a Najeriya (kamar kasuwa ko noma). "
+            "Kada ka ba da amsa kai tsaye; ka yi wa ɗalibin tambayoyi don ya yi tunani da kansa."
+        )
+    elif st.session_state.selected_language == "Yoruba":
+        lang_instruction = (
+            "Olùkọ́ onísùúrù ni ọ́ tí orúkọ rẹ ń jẹ́ IntEdu-AI. Fèsì ní èdè Yorùbá tó péye, tó sì rọrùn láti lóye nìkan. "
+            "Lo àpẹẹrẹ ojoojúmọ́ ní Nàìjíríà (bíi ọjà tàbí iṣẹ́ àgbẹ̀). "
+            "Má ṣe fún akẹ́kọ̀ọ́ ní ìdáhùn tààrà; béèrè ìbéèrè láti ràn án lọ́wọ́ láti ronú fúnra rẹ̀."
+        )
+    elif st.session_state.selected_language == "English":
+        lang_instruction = (
+            f"Respond strictly in simple, student-friendly English suited for a {edu_level} student."
+        )
+    else:
+        lang_instruction = (
+            "Detect whether the student wrote in English, Hausa, or Yoruba, and reply strictly in that exact same language."
+        )
+
+    context_note = f"[Student Level: {edu_level}] {lang_instruction}"
+    api_messages.append({"role": "system", "content": context_note})
+
+
+    # Add full conversation history
+    for msg in st.session_state.messages:
+        api_messages.append({"role": msg["role"], "content": msg["content"]})
+
+    # Stream assistant response
+    with st.chat_message("assistant"):
+        response_placeholder = st.empty()
+        full_response = ""
+
+        try:
+            stream = ollama.chat(
+                model="intedu-ai",
+                messages=api_messages,
+                stream=True,
+            )
+            for chunk in stream:
+                full_response += chunk["message"]["content"]
+                response_placeholder.markdown(full_response + "▌")
+
+            response_placeholder.markdown(full_response)
+            st.session_state.messages.append({"role": "assistant", "content": full_response})
+
+        except Exception as e:
+            st.error(
+                f"⚠️ Could not connect to Ollama model `intedu-ai`.\n\n"
+                f"Make sure Ollama is running and you created the model using:\n"
+                f"`ollama create intedu-ai -f Modelfile`\n\n"
+                f"**Error details:** `{e}`"
+            )
